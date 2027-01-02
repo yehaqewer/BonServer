@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://ntfy.sh; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>BonServer | Connect</title>
+<style>*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0,#213b53,transparent 55%),#0c1422;color:#f0f6ff;font:16px/1.45 system-ui;min-height:100dvh;display:grid;place-items:center;padding:20px}main{width:min(100%,408px)}svg{display:block;margin:0 auto 16px}h1{text-align:center;font-size:34px;letter-spacing:-1.4px;margin:0}p{color:#b1c3d6;text-align:center;margin:5px 0 26px}form{background:#162438;padding:22px;border:1px solid #304059;border-radius:24px}input,button{width:100%;padding:14px;border-radius:12px;font:inherit;border:1px solid #40546e;color:white;background:#0d1726;margin:10px 0}button{border:none;background:#6fe6ce;color:#082d2c;font-weight:700;cursor:pointer}small{display:block;color:#bbcbe2;font-size:13px}#msg{color:#ffcf98;margin-top:12px}button:disabled{opacity:.65}label{font-weight:600}</style>
+<main><svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="#74e6cf" stroke-width="3"><rect x="9" y="9" width="46" height="20" rx="7"/><rect x="9" y="35" width="46" height="20" rx="7"/><path d="M17 19h6m-6 26h6M39 19h8m-8 26h8"/></svg>
+<h1>BonServer</h1><p>Personal drive &amp; MikroTik monitor</p>
+<form><label for="code">Dashboard code</label><input id="code" type="password" autocomplete="current-password" placeholder="Enter your private code" required maxlength="64">
+<button>Open dashboard</button><small>On your server phone, tap Free dashboard address. Use the code shown there, never your router password.</small>
+<div id="msg" role="status"></div></form><p style="margin-top:22px;font-size:13px">Bookmark this page. Your code stays in this browser.</p></main>
+<script>
+const field=document.querySelector('input'),msg=document.querySelector('#msg'),button=document.querySelector('button');
+const digest=async text=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)));
+async function resolveCode(code){
+ const topic='bs2-'+Array.from(await digest('topic:'+code),x=>x.toString(16).padStart(2,'0')).join('').slice(0,40);
+ const k=await crypto.subtle.importKey('raw',await digest('route:'+code),'AES-GCM',false,['decrypt']);
+ const r=await fetch('https://ntfy.sh/'+topic+'/json?poll=1&since=6h',{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(18000)});
+ if(!r.ok)throw Error();
+ for(const line of (await r.text()).trim().split('\n').reverse()){
+ try{const bytes=Uint8Array.from(atob(JSON.parse(line).message),c=>c.charCodeAt(0));
+ const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},k,bytes.slice(12));
+ const [ts,url]=new TextDecoder().decode(data).split('|');
+ if(Math.abs(Date.now()-Number(ts))<21600000&&/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/[a-f0-9-]{36}\/home#[a-f0-9-]{36}$/.test(url))return url;
+ }catch{}}
+ return null}
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();let code=field.value.toLowerCase().replace(/[ -]/g,'');
+ if(!/^[a-f0-9]{32}$/.test(code)){msg.textContent='Enter the 32 characters shown on the server phone.';return}
+ button.disabled=true;msg.textContent='Finding your phone…';
+ try{const dest=await resolveCode(code);if(dest){field.value='';location.replace(dest);return}
+ msg.textContent='No active address. Check your code and confirm the phone says Address ready.'}
+ catch{msg.textContent='Could not reach the address service. Retry or use the direct link from BonServer.'}finally{button.disabled=false}};
+</script></html>
